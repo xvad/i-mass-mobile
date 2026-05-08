@@ -1,0 +1,68 @@
+{
+  "expo": {
+    "name": "i-mass",
+    "slug": "i-mass",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "scheme": "imass",
+    "userInterfaceStyle": "automatic",
+    "newArchEnabled": true,
+    "splash": {
+      "resizeMode": "contain",
+      "backgroundColor": "#6B21A8"
+    },
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "com.imass.app",
+      "infoPlist": {
+        "NSCameraUsageDescription": "Necesitamos la cámara para escanear tu cédula y los códigos QR.",
+        "NSPhotoLibraryUsageDescription": "Necesitamos acceso a tus fotos para subir documentos.",
+        "NSLocationWhenInUseUsageDescription": "Usamos tu ubicación para encontrar impresoras cercanas."
+      }
+    },
+    "android": {
+      "package": "com.imass.app",
+      "adaptiveIcon": {
+        "backgroundColor": "#6B21A8"
+      },
+      "permissions": [
+        "CAMERA",
+        "READ_EXTERNAL_STORAGE",
+        "ACCESS_FINE_LOCATION",
+        "ACCESS_COARSE_LOCATION"
+      ]
+    },
+    "web": {
+      "bundler": "metro"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Permite acceso a la cámara para escanear documentos y QR."
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationAlwaysAndWhenInUsePermission": "Permite usar tu ubicación para encontrar impresoras cercanas."
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "color": "#6B21A8"
+        }
+      ]
+    ],
+    "experiments": {
+      "typedRoutes": true
+    },
+    "extra": {
+      "apiBaseUrl": "http://192.168.1.82:8000",
+      "wsBaseUrl": "ws://192.168.1.82:8000"
+    }
+  }
+}
