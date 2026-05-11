@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -22,7 +22,7 @@ import { useTheme } from '@/contexts/ThemeContext';
 import { useAuth } from '@/contexts/AuthContext';
 import { useJobStatus } from '@/hooks/useJobStatus';
 import { PrintJobsService } from '@/services/shared/print-jobs.service';
-import { ColorMode, PaperSize, PrintJobDocument } from '@/models';
+import { ColorMode, PaperSize, PrintJobDocument, Printer } from '@/models';
 
 export default function JobDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -30,24 +30,17 @@ export default function JobDetail() {
   const { theme } = useTheme();
   const { role } = useAuth();
   const router = useRouter();
-  const { job, loading, status, refresh } = useJobStatus(Number.isFinite(jobId) ? jobId : null);
+  const { job, loading, status, refresh } = useJobStatus(
+    Number.isFinite(jobId) ? jobId : null,
+  );
 
-  const [editing, setEditing] = useState(false);
-  const [savingEdit, setSavingEdit] = useState(false);
   const [uploading, setUploading] = useState(false);
-  const [copies, setCopies] = useState('1');
-  const [colorMode, setColorMode] = useState<ColorMode>('bw');
-  const [isDuplex, setIsDuplex] = useState(false);
-  const [paperSize, setPaperSize] = useState<PaperSize>('letter');
-
-  // Sincronizamos el form con el job cuando cambia.
-  useEffect(() => {
-    if (!job) return;
-    setCopies(String(job.copies));
-    setColorMode(job.color_mode);
-    setIsDuplex(job.is_duplex);
-    setPaperSize(job.paper_size);
-  }, [job]);
+  const [expandedDocId, setExpandedDocId] = useState<number | null>(null);
+  // Estado local mientras el usuario edita un doc (antes de guardar)
+  const [docEdits, setDocEdits] = useState<
+    Record<number, Partial<PrintJobDocument>>
+  >({});
+  const [savingDocId, setSavingDocId] = useState<number | null>(null);
 
   const qrPayload = useMemo(
     () => (job ? JSON.stringify({ job_id: job.id, qr_code: job.qr_code }) : ''),
@@ -68,8 +61,10 @@ export default function JobDetail() {
   const isHost = role === 'host';
   const isPending = job.status === 'pending';
   const documents: PrintJobDocument[] = job.documents ?? [];
-  const totalPages = documents.reduce((acc, d) => acc + Math.max(1, d.pages_count || 1), 0);
   const canPay = isClient && isPending && documents.length > 0;
+
+  // Como el back devuelve printer parcial en algunas vistas, usamos cast a Printer para opciones.
+  const printerForOptions = job.printer as unknown as Printer;
 
   const onPay = () => {
     if (!canPay) {
@@ -79,31 +74,14 @@ export default function JobDetail() {
       );
       return;
     }
-    // El checkout se abre dentro de la app en una pantalla con WebView
-    // para que cambiar de pestaña/app no cierre la sesión de Flow.
     router.push(`/payment/${job.id}`);
   };
 
-  const callAndRefresh = async (fn: () => Promise<{ ok: boolean; message?: string }>) => {
+  const callAndRefresh = async (
+    fn: () => Promise<{ ok: boolean; message?: string }>,
+  ) => {
     const res = await fn();
     if (!res.ok) Alert.alert('Error', res.message ?? 'Acción fallida');
-    refresh();
-  };
-
-  const onSaveEdit = async () => {
-    setSavingEdit(true);
-    const res = await PrintJobsService.updateOptions(job.id, {
-      copies: Math.max(1, Number(copies) || 1),
-      color_mode: colorMode,
-      is_duplex: isDuplex,
-      paper_size: paperSize,
-    });
-    setSavingEdit(false);
-    if (!res.ok) {
-      Alert.alert('No pudimos guardar', res.message);
-      return;
-    }
-    setEditing(false);
     refresh();
   };
 
@@ -148,59 +126,239 @@ export default function JobDetail() {
     ]);
   };
 
+  const setDocEdit = useCallback(
+    (docId: number, patch: Partial<PrintJobDocument>) => {
+      setDocEdits((prev) => ({ ...prev, [docId]: { ...prev[docId], ...patch } }));
+    },
+    [],
+  );
+
+  const saveDoc = async (doc: PrintJobDocument) => {
+    const edits = docEdits[doc.id];
+    if (!edits || Object.keys(edits).length === 0) {
+      setExpandedDocId(null);
+      return;
+    }
+    setSavingDocId(doc.id);
+    const res = await PrintJobsService.updateDocument(job.id, doc.id, edits);
+    setSavingDocId(null);
+    if (!res.ok) {
+      Alert.alert('No pudimos guardar', res.message);
+      return;
+    }
+    setDocEdits((prev) => {
+      const { [doc.id]: _, ...rest } = prev;
+      return rest;
+    });
+    setExpandedDocId(null);
+    refresh();
+  };
+
+  const getDocValue = <K extends keyof PrintJobDocument>(
+    doc: PrintJobDocument,
+    key: K,
+  ): PrintJobDocument[K] => {
+    const edit = docEdits[doc.id]?.[key];
+    return edit !== undefined ? (edit as PrintJobDocument[K]) : doc[key];
+  };
+
   return (
     <Screen>
       <Stack.Screen options={{ title: `Pedido #${job.id}` }} />
       <ScrollView contentContainerStyle={{ paddingBottom: 32 }}>
         <View style={styles.headerRow}>
           <StatusBadge status={job.status} />
-          <Text style={{ color: theme.textMuted, fontSize: 12 }}>Realtime: {status}</Text>
-        </View>
-
-        <View style={[styles.card, { backgroundColor: theme.bgElevated, borderColor: theme.border }]}>
-          <Text style={[styles.cardTitle, { color: theme.text }]}>Impresora</Text>
-          <Text style={{ color: theme.text }}>{job.printer.name}</Text>
-          <Text style={{ color: theme.textMuted }}>{job.printer.address}</Text>
-        </View>
-
-        {/* Documentos */}
-        <View style={[styles.card, { backgroundColor: theme.bgElevated, borderColor: theme.border }]}>
-          <Text style={[styles.cardTitle, { color: theme.text }]}>
-            Documentos ({documents.length})
+          <Text style={{ color: theme.textMuted, fontSize: 12 }}>
+            Realtime: {status}
           </Text>
+        </View>
 
+        {/* IMPRESORA */}
+        <Card theme={theme} title="Impresora">
+          <Text style={{ color: theme.text, fontWeight: '600' }}>
+            {job.printer.name}
+          </Text>
+          <Text style={{ color: theme.textMuted, fontSize: 13 }}>
+            {job.printer.address}
+          </Text>
+        </Card>
+
+        {/* DOCUMENTOS — cada uno con SUS opciones */}
+        <Card theme={theme} title={`Documentos (${documents.length})`}>
           {documents.length === 0 && (
-            <Text style={{ color: theme.textMuted, fontSize: 13, marginBottom: 8 }}>
+            <Text style={{ color: theme.textMuted, fontSize: 13 }}>
               Aún no hay archivos en este pedido.
             </Text>
           )}
 
-          {documents.map((d) => (
-            <View
-              key={d.id}
-              style={[styles.docRow, { borderColor: theme.border }]}
-            >
-              <Ionicons
-                name={(d.original_filename || '').match(/\.(png|jpe?g|webp|gif)$/i) ? 'image' : 'document'}
-                size={18}
-                color={theme.text}
-                style={{ marginRight: 8 }}
-              />
-              <View style={{ flex: 1 }}>
-                <Text style={{ color: theme.text }} numberOfLines={1}>
-                  {d.original_filename || `Documento #${d.id}`}
-                </Text>
-                <Text style={{ color: theme.textMuted, fontSize: 11 }}>
-                  {Math.max(1, d.pages_count || 1)} pág.
-                </Text>
-              </View>
-              {isClient && isPending && (
-                <Pressable onPress={() => onDeleteDoc(d.id)} hitSlop={8}>
-                  <Ionicons name="trash-outline" size={18} color={theme.danger} />
+          {documents.map((d) => {
+            const isImage = (d.original_filename || '').match(
+              /\.(png|jpe?g|webp|gif)$/i,
+            );
+            const expanded = expandedDocId === d.id;
+            const copies = (getDocValue(d, 'copies') as number) ?? 1;
+            const colorMode =
+              (getDocValue(d, 'color_mode') as ColorMode) ?? 'bw';
+            const paperSize =
+              (getDocValue(d, 'paper_size') as PaperSize) ?? 'letter';
+            const isDuplex = (getDocValue(d, 'is_duplex') as boolean) ?? false;
+
+            return (
+              <View
+                key={d.id}
+                style={[styles.docCard, { borderColor: theme.border }]}
+              >
+                <Pressable
+                  style={styles.docHeader}
+                  onPress={() =>
+                    isClient && isPending
+                      ? setExpandedDocId(expanded ? null : d.id)
+                      : undefined
+                  }
+                  hitSlop={8}
+                >
+                  <Ionicons
+                    name={isImage ? 'image' : 'document-text'}
+                    size={22}
+                    color={theme.primary}
+                  />
+                  <View style={{ flex: 1, marginLeft: 10 }}>
+                    <Text
+                      style={{ color: theme.text, fontWeight: '600' }}
+                      numberOfLines={1}
+                    >
+                      {d.original_filename || `Documento #${d.id}`}
+                    </Text>
+                    <Text style={{ color: theme.textMuted, fontSize: 11 }}>
+                      {Math.max(1, d.pages_count || 1)} pág · {copies}× ·{' '}
+                      {colorMode === 'color' ? 'Color' : 'B/N'} ·{' '}
+                      {paperSize === 'letter' ? 'Carta' : 'Oficio'}
+                      {isDuplex ? ' · Dúplex' : ''}
+                    </Text>
+                    {typeof d.subtotal === 'number' && (
+                      <Text
+                        style={{
+                          color: theme.text,
+                          fontWeight: '700',
+                          fontSize: 14,
+                          marginTop: 2,
+                        }}
+                      >
+                        ${d.subtotal.toLocaleString('es-CL')} CLP
+                      </Text>
+                    )}
+                  </View>
+
+                  {isClient && isPending && (
+                    <Pressable
+                      onPress={() => onDeleteDoc(d.id)}
+                      hitSlop={10}
+                      style={{ marginRight: 6 }}
+                    >
+                      <Ionicons
+                        name="trash-outline"
+                        size={20}
+                        color={theme.danger}
+                      />
+                    </Pressable>
+                  )}
+
+                  {isClient && isPending && (
+                    <Ionicons
+                      name={expanded ? 'chevron-up' : 'chevron-down'}
+                      size={20}
+                      color={theme.textMuted}
+                    />
+                  )}
                 </Pressable>
-              )}
-            </View>
-          ))}
+
+                {expanded && isClient && isPending && (
+                  <View
+                    style={{
+                      marginTop: 10,
+                      paddingTop: 10,
+                      borderTopWidth: 1,
+                      borderColor: theme.border,
+                    }}
+                  >
+                    <InputField
+                      label="Copias"
+                      value={String(copies)}
+                      onChangeText={(v) =>
+                        setDocEdit(d.id, {
+                          copies: Math.max(1, parseInt(v, 10) || 1),
+                        })
+                      }
+                      keyboardType="number-pad"
+                    />
+                    <InputField
+                      label="Páginas (manual)"
+                      value={String(getDocValue(d, 'pages_count') ?? 1)}
+                      onChangeText={(v) =>
+                        setDocEdit(d.id, {
+                          pages_count: Math.max(1, parseInt(v, 10) || 1),
+                        })
+                      }
+                      keyboardType="number-pad"
+                    />
+                    <View style={[styles.row, { borderColor: theme.border }]}>
+                      <Text style={{ color: theme.text }}>Color</Text>
+                      <Switch
+                        value={colorMode === 'color'}
+                        onValueChange={(v) =>
+                          setDocEdit(d.id, { color_mode: v ? 'color' : 'bw' })
+                        }
+                        disabled={!printerForOptions.supports_color}
+                      />
+                    </View>
+                    <View style={[styles.row, { borderColor: theme.border }]}>
+                      <Text style={{ color: theme.text }}>Doble cara</Text>
+                      <Switch
+                        value={isDuplex}
+                        onValueChange={(v) =>
+                          setDocEdit(d.id, { is_duplex: v })
+                        }
+                        disabled={!printerForOptions.supports_duplex}
+                      />
+                    </View>
+                    <View style={[styles.row, { borderColor: theme.border }]}>
+                      <Text style={{ color: theme.text }}>Tamaño Carta</Text>
+                      <Switch
+                        value={paperSize === 'letter'}
+                        onValueChange={(v) =>
+                          setDocEdit(d.id, {
+                            paper_size: v ? 'letter' : 'legal',
+                          })
+                        }
+                      />
+                    </View>
+
+                    <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
+                      <View style={{ flex: 1 }}>
+                        <BtnPrimary
+                          label="Guardar"
+                          onPress={() => saveDoc(d)}
+                          loading={savingDocId === d.id}
+                        />
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <BtnSecondary
+                          label="Cancelar"
+                          onPress={() => {
+                            setDocEdits((prev) => {
+                              const { [d.id]: _, ...rest } = prev;
+                              return rest;
+                            });
+                            setExpandedDocId(null);
+                          }}
+                        />
+                      </View>
+                    </View>
+                  </View>
+                )}
+              </View>
+            );
+          })}
 
           {isClient && isPending && (
             <Pressable
@@ -213,83 +371,34 @@ export default function JobDetail() {
               ) : (
                 <>
                   <Ionicons name="add" size={18} color={theme.primary} />
-                  <Text style={{ color: theme.primary, fontWeight: '600', marginLeft: 4 }}>
+                  <Text
+                    style={{
+                      color: theme.primary,
+                      fontWeight: '600',
+                      marginLeft: 4,
+                    }}
+                  >
                     Agregar más archivos
                   </Text>
                 </>
               )}
             </Pressable>
           )}
-        </View>
+        </Card>
 
-        {/* Detalle / Edición */}
-        <View style={[styles.card, { backgroundColor: theme.bgElevated, borderColor: theme.border }]}>
-          <View style={styles.cardHeader}>
-            <Text style={[styles.cardTitle, { color: theme.text, marginBottom: 0 }]}>Detalle</Text>
-            {isClient && isPending && !editing && (
-              <Pressable onPress={() => setEditing(true)} hitSlop={8}>
-                <Text style={{ color: theme.primary, fontWeight: '600' }}>Editar</Text>
-              </Pressable>
-            )}
-          </View>
-
-          {!editing ? (
-            <>
-              <Text style={{ color: theme.text }}>
-                {totalPages} {totalPages === 1 ? 'página' : 'páginas'} × {job.copies} {job.copies > 1 ? 'copias' : 'copia'}
-              </Text>
-              <Text style={{ color: theme.text }}>
-                {job.color_mode === 'color' ? 'Color' : 'Blanco y negro'} · {job.paper_size === 'letter' ? 'Carta' : 'Oficio'} {job.is_duplex ? '· Dúplex' : ''}
-              </Text>
-              <Text style={{ color: theme.text, marginTop: 8, fontWeight: '700', fontSize: 18 }}>
-                ${Math.round(job.total_price).toLocaleString('es-CL')} CLP
-              </Text>
-            </>
-          ) : (
-            <View>
-              <InputField
-                label="Copias"
-                value={copies}
-                onChangeText={setCopies}
-                keyboardType="number-pad"
-              />
-              <View style={[styles.row, { borderColor: theme.border }]}>
-                <Text style={{ color: theme.text }}>Color</Text>
-                <Switch
-                  value={colorMode === 'color'}
-                  onValueChange={(v) => setColorMode(v ? 'color' : 'bw')}
-                />
-              </View>
-              <View style={[styles.row, { borderColor: theme.border }]}>
-                <Text style={{ color: theme.text }}>Doble cara</Text>
-                <Switch value={isDuplex} onValueChange={setIsDuplex} />
-              </View>
-              <View style={[styles.row, { borderColor: theme.border }]}>
-                <Text style={{ color: theme.text }}>Tamaño Carta</Text>
-                <Switch
-                  value={paperSize === 'letter'}
-                  onValueChange={(v) => setPaperSize(v ? 'letter' : 'legal')}
-                />
-              </View>
-              <View style={{ flexDirection: 'row', gap: 8, marginTop: 12 }}>
-                <View style={{ flex: 1 }}>
-                  <BtnPrimary
-                    label={savingEdit ? 'Guardando…' : 'Guardar cambios'}
-                    onPress={onSaveEdit}
-                    loading={savingEdit}
-                  />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <BtnSecondary label="Cancelar" onPress={() => setEditing(false)} />
-                </View>
-              </View>
-            </View>
-          )}
-        </View>
+        {/* TOTAL */}
+        <Card theme={theme} title="Total">
+          <Text style={{ color: theme.text, fontWeight: '800', fontSize: 24 }}>
+            ${Math.round(job.total_price).toLocaleString('es-CL')} CLP
+          </Text>
+          <Text style={{ color: theme.textMuted, fontSize: 12, marginTop: 2 }}>
+            Suma de los subtotales de cada documento.
+          </Text>
+        </Card>
 
         {isClient && isPending && (
           <BtnPrimary
-            label={canPay ? 'Pagar con Flow' : 'Agrega documentos para pagar'}
+            label={canPay ? 'Pagar' : 'Agrega documentos para pagar'}
             onPress={onPay}
             disabled={!canPay}
           />
@@ -299,14 +408,32 @@ export default function JobDetail() {
           <View
             style={[
               styles.card,
-              { backgroundColor: theme.bgElevated, borderColor: theme.border, alignItems: 'center' },
+              {
+                backgroundColor: theme.bgElevated,
+                borderColor: theme.border,
+                alignItems: 'center',
+              },
             ]}
           >
-            <Text style={[styles.cardTitle, { color: theme.text }]}>Tu QR de retiro</Text>
-            <Text style={{ color: theme.textMuted, fontSize: 12, marginBottom: 12 }}>
+            <Text style={[styles.cardTitle, { color: theme.text }]}>
+              Tu QR de retiro
+            </Text>
+            <Text
+              style={{
+                color: theme.textMuted,
+                fontSize: 12,
+                marginBottom: 12,
+              }}
+            >
               Muestra este código al anfitrión:
             </Text>
-            <View style={{ backgroundColor: '#ffffff', padding: 16, borderRadius: 8 }}>
+            <View
+              style={{
+                backgroundColor: '#ffffff',
+                padding: 16,
+                borderRadius: 8,
+              }}
+            >
               <QRCode value={qrPayload} size={220} />
             </View>
           </View>
@@ -316,25 +443,33 @@ export default function JobDetail() {
           <View style={styles.actions}>
             <BtnPrimary
               label="Aceptar"
-              onPress={() => callAndRefresh(() => PrintJobsService.accept(job.id))}
+              onPress={() =>
+                callAndRefresh(() => PrintJobsService.accept(job.id))
+              }
             />
             <View style={{ height: 10 }} />
             <BtnSecondary
               label="Rechazar"
-              onPress={() => callAndRefresh(() => PrintJobsService.reject(job.id))}
+              onPress={() =>
+                callAndRefresh(() => PrintJobsService.reject(job.id))
+              }
             />
           </View>
         )}
         {isHost && job.status === 'accepted' && (
           <BtnPrimary
             label="Iniciar impresión"
-            onPress={() => callAndRefresh(() => PrintJobsService.startPrinting(job.id))}
+            onPress={() =>
+              callAndRefresh(() => PrintJobsService.startPrinting(job.id))
+            }
           />
         )}
         {isHost && job.status === 'printing' && (
           <BtnPrimary
             label="Marcar como listo"
-            onPress={() => callAndRefresh(() => PrintJobsService.ready(job.id))}
+            onPress={() =>
+              callAndRefresh(() => PrintJobsService.ready(job.id))
+            }
           />
         )}
 
@@ -348,6 +483,22 @@ export default function JobDetail() {
   );
 }
 
+const Card: React.FC<{
+  theme: any;
+  title: string;
+  children: React.ReactNode;
+}> = ({ theme, title, children }) => (
+  <View
+    style={[
+      styles.card,
+      { backgroundColor: theme.bgElevated, borderColor: theme.border },
+    ]}
+  >
+    <Text style={[styles.cardTitle, { color: theme.text }]}>{title}</Text>
+    {children}
+  </View>
+);
+
 const styles = StyleSheet.create({
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   headerRow: {
@@ -357,12 +508,6 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   card: { padding: 16, borderRadius: 12, borderWidth: 1, marginVertical: 8 },
-  cardHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 8,
-  },
   cardTitle: {
     fontSize: 14,
     fontWeight: '700',
@@ -370,15 +515,13 @@ const styles = StyleSheet.create({
     textTransform: 'uppercase',
     letterSpacing: 0.5,
   },
-  docRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 8,
-    paddingHorizontal: 10,
-    borderRadius: 8,
+  docCard: {
     borderWidth: 1,
-    marginBottom: 6,
+    borderRadius: 10,
+    padding: 10,
+    marginBottom: 8,
   },
+  docHeader: { flexDirection: 'row', alignItems: 'center' },
   addBtn: {
     marginTop: 8,
     flexDirection: 'row',

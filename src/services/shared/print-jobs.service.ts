@@ -16,6 +16,26 @@ export interface UpdateJobOptionsBody {
   is_duplex?: boolean;
   paper_size?: PaperSize;
   notes?: string;
+  apply_to_all?: boolean;
+}
+
+export interface UpdateDocumentBody {
+  pages_count?: number;
+  copies?: number;
+  color_mode?: ColorMode;
+  is_duplex?: boolean;
+  paper_size?: PaperSize;
+}
+
+export interface UpdateDocumentResponse {
+  id: number;
+  pages_count: number;
+  copies: number;
+  color_mode: ColorMode;
+  paper_size: PaperSize;
+  is_duplex: boolean;
+  subtotal: number;
+  total_price: number;
 }
 
 export const PrintJobsService = {
@@ -41,8 +61,8 @@ export const PrintJobsService = {
     api.delete<{ total_price: number; documents_count: number }>(
       EndPoints.printJobs.deleteDoc(id, docId),
     ),
-  updateDocument: (id: number, docId: number, body: { pages_count: number }) =>
-    api.post<{ id: number; pages_count: number; total_price: number }>(
+  updateDocument: (id: number, docId: number, body: UpdateDocumentBody) =>
+    api.post<UpdateDocumentResponse>(
       EndPoints.printJobs.updateDoc(id, docId),
       body,
     ),

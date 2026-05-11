@@ -68,14 +68,45 @@ export interface PrintJobDocument {
   original_filename?: string;
   pages_count: number;
   is_id_scan: boolean;
+  order?: number;
+  created_at?: string;
+
+  // Opciones de impresión específicas de este documento
+  copies?: number;
+  color_mode?: ColorMode;
+  paper_size?: PaperSize;
+  is_duplex?: boolean;
+  subtotal?: number;
 }
 
 export interface JobUserRef {
   id: number;
   full_name: string;
+  first_name?: string;
+  last_name?: string;
   email?: string;
   phone?: string | null;
   avatar?: string | null;
+}
+
+export interface PrintJobPrinter {
+  id: number;
+  name: string;
+  address: string;
+  description?: string | null;
+  lat?: number | null;
+  lng?: number | null;
+}
+
+export interface PrintJobPayment {
+  id: number;
+  status: 'pending' | 'paid' | 'rejected' | 'refunded';
+  amount: number;
+  commission_amount: number;
+  host_amount: number;
+  provider: string;
+  paid_at?: string | null;
+  created_at: string;
 }
 
 export interface PrintJob {
@@ -89,10 +120,14 @@ export interface PrintJob {
   total_price: number;
   qr_code: string;
   qr_scanned_at?: string | null;
-  printer: { id: number; name: string; address: string };
+  notes?: string | null;
+  payment_status?: string;
+  provider_payment_id?: string | null;
+  printer: PrintJobPrinter;
   client: JobUserRef;
   host: JobUserRef;
   documents?: PrintJobDocument[];
+  payment?: PrintJobPayment | null;
   has_rating?: boolean;
   created_at: string;
   updated_at: string;
