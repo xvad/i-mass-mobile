@@ -9,22 +9,25 @@ export const storage = {
   async get(key: string): Promise<string | null> {
     try {
       return await AsyncStorage.getItem(key);
-    } catch {
+    } catch (e) {
+      if (__DEV__) console.warn(`[storage] get "${key}" falló:`, e);
       return null;
     }
   },
   async set(key: string, value: string): Promise<void> {
     try {
       await AsyncStorage.setItem(key, value);
-    } catch {
-      // ignore
+    } catch (e) {
+      // Si esto falla, la sesión no persistirá entre reinicios. Lo logueamos
+      // en dev para no volver a esconder un problema de persistencia.
+      if (__DEV__) console.warn(`[storage] set "${key}" falló:`, e);
     }
   },
   async remove(key: string): Promise<void> {
     try {
       await AsyncStorage.removeItem(key);
-    } catch {
-      // ignore
+    } catch (e) {
+      if (__DEV__) console.warn(`[storage] remove "${key}" falló:`, e);
     }
   },
 };

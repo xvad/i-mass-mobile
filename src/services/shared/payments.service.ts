@@ -3,8 +3,10 @@ import { EndPoints } from '@/config/endpoints';
 
 export interface InitiatePaymentResponse {
   payment_url: string;
-  flow_token: string;
-  flow_order: string;
+  preference_id?: string;
+  external_reference?: string;
+  provider?: string;
+  env?: string;
 }
 
 export const PaymentsService = {

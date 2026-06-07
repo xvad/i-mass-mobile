@@ -25,6 +25,7 @@ export const STORAGE_KEYS = {
   CLIENT_TOKEN: 'i_mass_client_token',
   HOST_TOKEN: 'i_mass_host_token',
   ROLE: 'i_mass_role',
+  USER: 'i_mass_user',
   THEME: 'i_mass_theme',
   EXPO_PUSH_TOKEN: 'i_mass_expo_push_token',
 } as const;

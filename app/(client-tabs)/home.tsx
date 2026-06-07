@@ -12,6 +12,7 @@ import {
   View,
 } from 'react-native';
 import * as Location from 'expo-location';
+import { Ionicons } from '@expo/vector-icons';
 import MapView, { Marker, PROVIDER_DEFAULT } from 'react-native-maps';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
@@ -34,6 +35,27 @@ const SHEET_COLLAPSED = 200;
 const SHEET_EXPANDED = SCREEN_HEIGHT * 0.65;
 const CARD_HEIGHT = 168;
 const CARD_SEP = 10;
+
+function Chip({
+  icon,
+  label,
+  theme,
+  iconColor,
+}: {
+  icon: keyof typeof Ionicons.glyphMap;
+  label: string;
+  theme: ReturnType<typeof useTheme>['theme'];
+  iconColor?: string;
+}) {
+  return (
+    <View style={[styles.tag, { backgroundColor: theme.bg, borderColor: theme.border }]}>
+      <Ionicons name={icon} size={12} color={iconColor ?? theme.textMuted} />
+      <Text style={[styles.tagText, { color: theme.text }]} numberOfLines={1}>
+        {label}
+      </Text>
+    </View>
+  );
+}
 
 export default function ClientHome() {
   const { theme, mode } = useTheme();
@@ -181,20 +203,27 @@ export default function ClientHome() {
           {item.address}
         </Text>
         <View style={styles.row}>
-          <Text style={[styles.tag, { color: theme.text, borderColor: theme.border }]}>
-            {item.supports_color ? 'Color' : 'B/N'}
-          </Text>
+          <Chip
+            icon={item.supports_color ? 'color-palette' : 'contrast'}
+            label={item.supports_color ? 'Color' : 'B/N'}
+            theme={theme}
+          />
           {item.supports_duplex && (
-            <Text style={[styles.tag, { color: theme.text, borderColor: theme.border }]}>Duplex</Text>
+            <Chip icon="copy" label="Dúplex" theme={theme} />
           )}
           {typeof item.distance_km === 'number' && (
-            <Text style={[styles.tag, { color: theme.text, borderColor: theme.border }]}>
-              {item.distance_km.toFixed(1)} km
-            </Text>
+            <Chip
+              icon="navigate"
+              label={`${item.distance_km.toFixed(1)} km`}
+              theme={theme}
+            />
           )}
-          <Text style={[styles.tag, { color: theme.text, borderColor: theme.border }]}>
-            ★ {item.rating_avg?.toFixed(1) ?? '—'}
-          </Text>
+          <Chip
+            icon="star"
+            iconColor={theme.warning}
+            label={item.rating_avg ? item.rating_avg.toFixed(1) : 'Nuevo'}
+            theme={theme}
+          />
         </View>
         <Pressable
           onPress={() => router.push(`/job/new?printer=${item.id}`)}
@@ -374,8 +403,17 @@ const styles = StyleSheet.create({
   },
   cardTitle: { fontSize: 16, fontWeight: '600' },
   cardMeta: { fontSize: 13, marginTop: 2 },
-  row: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  tag: { borderWidth: 1, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999, fontSize: 11 },
+  row: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, alignItems: 'center' },
+  tag: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    borderWidth: 1,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    borderRadius: 999,
+  },
+  tagText: { fontSize: 11, fontWeight: '600' },
   cta: {
     alignSelf: 'flex-start',
     paddingHorizontal: 14,

@@ -15,10 +15,10 @@ import { useTheme } from '@/contexts/ThemeContext';
 import { PaymentsService } from '@/services/shared/payments.service';
 
 /**
- * Pantalla de pago in-app: abre el checkout de Flow dentro de un WebView
- * para que el usuario nunca salga de la app. Cuando Flow redirige a
- * `/api/v1/mobile/payments/return`, cerramos automáticamente y volvemos
- * al detalle del pedido.
+ * Pantalla de pago in-app: abre el checkout de Mercado Pago dentro de un
+ * WebView para que el usuario nunca salga de la app. Cuando la pasarela
+ * redirige a `/api/v1/mobile/payments/return`, cerramos automáticamente y
+ * volvemos al detalle del pedido.
  */
 export default function PaymentScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -78,7 +78,7 @@ export default function PaymentScreen() {
 
   const onNavChange = (nav: WebViewNavigation) => {
     const url = nav.url || '';
-    // Si Flow redirige al return URL del backend, ya terminó (o falló)
+    // Si la pasarela redirige al return URL del backend, ya terminó (o falló)
     // y volvemos al detalle del pedido para mostrar el estado real.
     if (url.includes('/api/v1/mobile/payments/return')) {
       goBackToJob();
@@ -89,7 +89,7 @@ export default function PaymentScreen() {
     <View style={[styles.root, { backgroundColor: theme.bg }]}>
       <Stack.Screen
         options={{
-          title: 'Pagar con Flow',
+          title: 'Pagar con Mercado Pago',
           headerShown: true,
           headerStyle: { backgroundColor: theme.bg },
           headerTintColor: theme.text,

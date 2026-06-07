@@ -20,6 +20,7 @@ import { useTheme } from '@/contexts/ThemeContext';
 import { PrintersService } from '@/services/client/printers.service';
 import { PrintJobsService } from '@/services/shared/print-jobs.service';
 import { ColorMode, PaperSize, Printer } from '@/models';
+import { ImagesToPdfModal, CreatedPdf } from '@/components/job/ImagesToPdfModal';
 
 interface FileOptions {
   copies: number;
@@ -76,6 +77,8 @@ export default function NewJobScreen() {
   const [files, setFiles] = useState<PickedFile[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [pendingChecked, setPendingChecked] = useState(false);
+  const [pdfModalVisible, setPdfModalVisible] = useState(false);
+  const [defaultsOpen, setDefaultsOpen] = useState(false);
 
   useEffect(() => {
     if (!Number.isFinite(printerId)) {
@@ -128,6 +131,20 @@ export default function NewJobScreen() {
       ...defaults,
     }));
     setFiles((prev) => [...prev, ...newFiles]);
+  };
+
+  const onPdfCreated = (file: CreatedPdf) => {
+    setPdfModalVisible(false);
+    setFiles((prev) => [
+      ...prev,
+      {
+        uri: file.uri,
+        name: file.name,
+        mimeType: file.mimeType,
+        size: null,
+        ...defaults,
+      },
+    ]);
   };
 
   const removeFile = (idx: number) =>
@@ -218,45 +235,28 @@ export default function NewJobScreen() {
       <Stack.Screen options={{ title: printerData.name }} />
       <ScrollView contentContainerStyle={{ paddingBottom: 32 }}>
         <Text style={{ color: theme.textMuted, marginBottom: 14 }}>
-          Cada documento puede tener sus propias opciones de impresión.
+          Agrega los archivos que quieres imprimir. También puedes crear un PDF a
+          partir de tus fotos.
         </Text>
 
-        {/* ============== DEFAULTS (aplicar a nuevos archivos) ============== */}
+        {/* ====================== DOCUMENTOS (acción principal) ====================== */}
         <View style={[styles.section, { borderColor: theme.border }]}>
-          <View style={styles.sectionHeader}>
-            <Text style={[styles.sectionTitle, { color: theme.text }]}>
-              Opciones por defecto
-            </Text>
-            {files.length > 0 && (
-              <Pressable onPress={applyDefaultsToAll} hitSlop={8}>
-                <Text style={{ color: theme.primary, fontWeight: '600', fontSize: 12 }}>
-                  Aplicar a todos
-                </Text>
-              </Pressable>
-            )}
-          </View>
-          <Text style={{ color: theme.textMuted, fontSize: 12, marginBottom: 8 }}>
-            Se usan al agregar archivos nuevos. Después puedes personalizar cada uno.
-          </Text>
-          <OptionsForm
-            value={defaults}
-            onChange={setDefaults}
-            printer={printerData}
-            theme={theme}
-          />
-        </View>
-
-        {/* ====================== DOCUMENTOS ====================== */}
-        <View style={[styles.section, { borderColor: theme.border, marginTop: 16 }]}>
           <Text style={[styles.sectionTitle, { color: theme.text }]}>
             Documentos ({files.length})
           </Text>
 
-          {files.length === 0 && (
-            <Text style={{ color: theme.textMuted, fontSize: 13, marginBottom: 8 }}>
-              Aún no agregas documentos. Cada archivo cuenta como mínimo 1 página.
-            </Text>
-          )}
+          {files.length === 0 ? (
+            <View style={styles.emptyState}>
+              <Ionicons name="cloud-upload-outline" size={40} color={theme.primary} />
+              <Text style={[styles.emptyTitle, { color: theme.text }]}>
+                Agrega tu primer documento
+              </Text>
+              <Text style={{ color: theme.textMuted, fontSize: 13, textAlign: 'center', marginTop: 4 }}>
+                Sube PDF o imágenes, o crea un PDF combinando varias fotos (por
+                ejemplo, las dos caras de un carnet).
+              </Text>
+            </View>
+          ) : null}
 
           {files.map((f, idx) => {
             const subtotalMin = computePrice(f, printerData, 1);
@@ -314,15 +314,65 @@ export default function NewJobScreen() {
             );
           })}
 
+          <View style={styles.addRow}>
+            <Pressable
+              onPress={pickDocuments}
+              style={[styles.addBtn, { borderColor: theme.primary, flex: 1 }]}
+            >
+              <Ionicons name="document-attach-outline" size={18} color={theme.primary} />
+              <Text style={{ color: theme.primary, fontWeight: '600', marginLeft: 6 }}>
+                Subir archivos
+              </Text>
+            </Pressable>
+            <Pressable
+              onPress={() => setPdfModalVisible(true)}
+              style={[styles.addBtn, { borderColor: theme.primary, flex: 1 }]}
+            >
+              <Ionicons name="images-outline" size={18} color={theme.primary} />
+              <Text style={{ color: theme.primary, fontWeight: '600', marginLeft: 6 }}>
+                PDF desde fotos
+              </Text>
+            </Pressable>
+          </View>
+        </View>
+
+        {/* ============== OPCIONES POR DEFECTO (avanzado, colapsable) ============== */}
+        <View style={[styles.section, { borderColor: theme.border, marginTop: 16 }]}>
           <Pressable
-            onPress={pickDocuments}
-            style={[styles.addBtn, { borderColor: theme.primary }]}
+            style={styles.sectionHeader}
+            onPress={() => setDefaultsOpen((v) => !v)}
+            hitSlop={6}
           >
-            <Ionicons name="add" size={18} color={theme.primary} />
-            <Text style={{ color: theme.primary, fontWeight: '600', marginLeft: 4 }}>
-              Agregar archivos
+            <Text style={[styles.sectionTitle, { color: theme.text }]}>
+              Opciones por defecto
             </Text>
+            <Ionicons
+              name={defaultsOpen ? 'chevron-up' : 'chevron-down'}
+              size={20}
+              color={theme.textMuted}
+            />
           </Pressable>
+          <Text style={{ color: theme.textMuted, fontSize: 12, marginBottom: defaultsOpen ? 8 : 0 }}>
+            Se aplican a los archivos nuevos. Después puedes personalizar cada uno.
+          </Text>
+
+          {defaultsOpen && (
+            <>
+              <OptionsForm
+                value={defaults}
+                onChange={setDefaults}
+                printer={printerData}
+                theme={theme}
+              />
+              {files.length > 0 && (
+                <Pressable onPress={applyDefaultsToAll} hitSlop={8} style={{ marginTop: 4 }}>
+                  <Text style={{ color: theme.primary, fontWeight: '600', fontSize: 13 }}>
+                    Aplicar a todos los archivos
+                  </Text>
+                </Pressable>
+              )}
+            </>
+          )}
         </View>
 
         {/* ====================== RESUMEN ====================== */}
@@ -361,6 +411,12 @@ export default function NewJobScreen() {
           style={{ marginTop: 12 }}
         />
       </ScrollView>
+
+      <ImagesToPdfModal
+        visible={pdfModalVisible}
+        onClose={() => setPdfModalVisible(false)}
+        onCreated={onPdfCreated}
+      />
     </Screen>
   );
 }
@@ -441,16 +497,23 @@ const styles = StyleSheet.create({
     marginTop: 8,
   },
   fileHeader: { flexDirection: 'row', alignItems: 'center' },
+  addRow: { flexDirection: 'row', gap: 10, marginTop: 12 },
   addBtn: {
-    marginTop: 12,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
     borderStyle: 'dashed',
     borderRadius: 10,
-    paddingVertical: 10,
+    paddingVertical: 12,
+    paddingHorizontal: 8,
   },
+  emptyState: {
+    alignItems: 'center',
+    paddingVertical: 18,
+    paddingHorizontal: 8,
+  },
+  emptyTitle: { fontSize: 15, fontWeight: '700', marginTop: 10 },
   row: {
     flexDirection: 'row',
     justifyContent: 'space-between',

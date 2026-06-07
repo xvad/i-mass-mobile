@@ -10,7 +10,7 @@ import {
   Text,
   View,
 } from 'react-native';
-import { useRouter } from 'expo-router';
+import { Href, useRouter } from 'expo-router';
 import { Screen } from '@/components/default/Screen';
 import { InputField } from '@/components/inputs/InputField';
 import { BtnPrimary } from '@/components/buttons/BtnPrimary';
@@ -21,7 +21,7 @@ import { AuthService } from '@/services/shared/auth.service';
 import { Role, normalizeRole } from '@/config';
 import { AuthResponse, User } from '@/models';
 
-const HOME_BY_ROLE: Record<Role, string> = {
+const HOME_BY_ROLE: Record<Role, Href> = {
   client: '/(client-tabs)/home',
   host: '/(host-tabs)/jobs',
 };

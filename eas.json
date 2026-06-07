@@ -1,0 +1,45 @@
+{
+  "cli": {
+    "version": ">= 12.0.0",
+    "appVersionSource": "local"
+  },
+  "build": {
+    "development": {
+      "developmentClient": true,
+      "distribution": "internal",
+      "android": {
+        "buildType": "apk"
+      },
+      "env": {
+        "API_PROFILE": "lan",
+        "API_PORT": "8000",
+        "API_LAN_HOST": "192.168.1.82"
+      }
+    },
+    "preview": {
+      "distribution": "internal",
+      "android": {
+        "buildType": "apk"
+      },
+      "env": {
+        "API_PROFILE": "prod",
+        "API_PORT": "8000",
+        "API_PROD_URL": "https://i-mass-rimry.ondigitalocean.app"
+      }
+    },
+    "production": {
+      "autoIncrement": true,
+      "android": {
+        "buildType": "app-bundle"
+      },
+      "env": {
+        "API_PROFILE": "prod",
+        "API_PORT": "8000",
+        "API_PROD_URL": "https://i-mass-rimry.ondigitalocean.app"
+      }
+    }
+  },
+  "submit": {
+    "production": {}
+  }
+}

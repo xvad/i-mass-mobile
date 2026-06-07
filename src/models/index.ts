@@ -98,14 +98,22 @@ export interface PrintJobPrinter {
   lng?: number | null;
 }
 
+export type PaymentStatus =
+  | 'pending'
+  | 'paid'
+  | 'rejected'
+  | 'refund_pending'
+  | 'refunded';
+
 export interface PrintJobPayment {
   id: number;
-  status: 'pending' | 'paid' | 'rejected' | 'refunded';
+  status: PaymentStatus;
   amount: number;
   commission_amount: number;
   host_amount: number;
   provider: string;
   paid_at?: string | null;
+  refunded_at?: string | null;
   created_at: string;
 }
 
@@ -121,6 +129,7 @@ export interface PrintJob {
   qr_code: string;
   qr_scanned_at?: string | null;
   notes?: string | null;
+  rejection_reason?: string | null;
   payment_status?: string;
   provider_payment_id?: string | null;
   printer: PrintJobPrinter;

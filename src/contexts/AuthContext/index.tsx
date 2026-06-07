@@ -28,6 +28,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setAuthToken(t);
   }, []);
 
+  const applyUser = useCallback(async (u: User | null) => {
+    setUser(u);
+    if (u) await storage.set(STORAGE_KEYS.USER, JSON.stringify(u));
+    else await storage.remove(STORAGE_KEYS.USER);
+  }, []);
+
   const restore = useCallback(async () => {
     const storedRole = (await storage.get(STORAGE_KEYS.ROLE)) as Role | null;
     if (!storedRole) {
@@ -42,16 +48,34 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
     applyToken(stored);
     setRole(storedRole);
+
+    // Mostramos de inmediato el último usuario conocido (cacheado) para que la
+    // UI no quede vacía si arrancamos sin conexión. Luego lo refrescamos.
+    const cachedUser = await storage.get(STORAGE_KEYS.USER);
+    if (cachedUser) {
+      try {
+        setUser(JSON.parse(cachedUser) as User);
+      } catch {
+        // cache corrupto: lo ignoramos
+      }
+    }
+
     const me = await AuthService.me();
-    if (me.ok) setUser(me.data);
-    else {
+    if (me.ok) {
+      await applyUser(me.data);
+    } else if (me.status === 401 || me.status === 403) {
+      // Solo cerramos sesión si el servidor confirma que el token ya no es
+      // válido (revocado / cuenta deshabilitada). Ante errores de red,
+      // timeout o 5xx (status 0 o >= 500) mantenemos la sesión: el token DRF
+      // no expira, así que seguimos logueados y reintentamos más tarde.
       applyToken(null);
       setRole(null);
+      await applyUser(null);
       await storage.remove(key);
       await storage.remove(STORAGE_KEYS.ROLE);
     }
     setBootstrapped(true);
-  }, [applyToken]);
+  }, [applyToken, applyUser]);
 
   useEffect(() => {
     restore();
@@ -63,10 +87,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       await storage.set(key, newToken);
       await storage.set(STORAGE_KEYS.ROLE, newRole);
       applyToken(newToken);
-      setUser(newUser);
+      await applyUser(newUser);
       setRole(newRole);
     },
-    [applyToken]
+    [applyToken, applyUser]
   );
 
   const signOut = useCallback<AuthContextValue['signOut']>(async () => {
@@ -75,14 +99,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     await storage.remove(STORAGE_KEYS.HOST_TOKEN);
     await storage.remove(STORAGE_KEYS.ROLE);
     applyToken(null);
-    setUser(null);
+    await applyUser(null);
     setRole(null);
-  }, [applyToken]);
+  }, [applyToken, applyUser]);
 
   const refresh = useCallback<AuthContextValue['refresh']>(async () => {
     const me = await AuthService.me();
-    if (me.ok) setUser(me.data);
-  }, []);
+    if (me.ok) await applyUser(me.data);
+  }, [applyUser]);
 
   const value = useMemo(
     () => ({ bootstrapped, user, token, role, signIn, signOut, refresh }),

@@ -112,7 +112,8 @@ module.exports = ({ config }) => ({
   ...config,
   expo: {
     name: 'i-mass',
-    slug: 'i-mass',
+    slug: 'imprime-mass',
+    owner: 'imprime-masss-organization',
     version: '1.0.0',
     orientation: 'portrait',
     scheme: 'imass',
@@ -172,6 +173,9 @@ module.exports = ({ config }) => ({
       apiBaseUrl,
       wsBaseUrl,
       apiProfile: profile,
+      eas: {
+        projectId: 'b16c94be-e059-45e4-bdcf-32d99dd4d7d0',
+      },
     },
   },
 });

@@ -27,7 +27,7 @@ function ThemedStack() {
         name="payment/[id]"
         options={{
           headerShown: true,
-          title: 'Pagar con Flow',
+          title: 'Pagar con Mercado Pago',
           presentation: 'modal',
           gestureEnabled: false,
         }}

@@ -2,14 +2,18 @@ import { useCallback, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
   Switch,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
+import * as FileSystem from 'expo-file-system/legacy';
+import * as Sharing from 'expo-sharing';
 import { Ionicons } from '@expo/vector-icons';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import QRCode from 'react-native-qrcode-svg';
@@ -41,10 +45,21 @@ export default function JobDetail() {
     Record<number, Partial<PrintJobDocument>>
   >({});
   const [savingDocId, setSavingDocId] = useState<number | null>(null);
+  const [downloadingDocId, setDownloadingDocId] = useState<number | null>(null);
+  const [rejectVisible, setRejectVisible] = useState(false);
+  const [rejectReason, setRejectReason] = useState('');
+  const [rejecting, setRejecting] = useState(false);
 
   const qrPayload = useMemo(
     () => (job ? JSON.stringify({ job_id: job.id, qr_code: job.qr_code }) : ''),
     [job],
+  );
+
+  const setDocEdit = useCallback(
+    (docId: number, patch: Partial<PrintJobDocument>) => {
+      setDocEdits((prev) => ({ ...prev, [docId]: { ...prev[docId], ...patch } }));
+    },
+    [],
   );
 
   if (loading || !job) {
@@ -126,13 +141,6 @@ export default function JobDetail() {
     ]);
   };
 
-  const setDocEdit = useCallback(
-    (docId: number, patch: Partial<PrintJobDocument>) => {
-      setDocEdits((prev) => ({ ...prev, [docId]: { ...prev[docId], ...patch } }));
-    },
-    [],
-  );
-
   const saveDoc = async (doc: PrintJobDocument) => {
     const edits = docEdits[doc.id];
     if (!edits || Object.keys(edits).length === 0) {
@@ -162,6 +170,47 @@ export default function JobDetail() {
     return edit !== undefined ? (edit as PrintJobDocument[K]) : doc[key];
   };
 
+  const onDownloadDoc = async (d: PrintJobDocument) => {
+    if (!d.file) {
+      Alert.alert('Sin archivo', 'Este documento no tiene archivo disponible.');
+      return;
+    }
+    try {
+      setDownloadingDocId(d.id);
+      const rawName = d.original_filename || `documento-${d.id}`;
+      const safeName = rawName.replace(/[^a-zA-Z0-9._-]/g, '_');
+      const target = `${FileSystem.cacheDirectory}${Date.now()}_${safeName}`;
+      const { uri } = await FileSystem.downloadAsync(d.file, target);
+      if (await Sharing.isAvailableAsync()) {
+        await Sharing.shareAsync(uri, { dialogTitle: rawName });
+      } else {
+        Alert.alert('Descargado', `Archivo guardado en:\n${uri}`);
+      }
+    } catch {
+      Alert.alert('Error', 'No pudimos descargar el archivo. Revisa tu conexión.');
+    } finally {
+      setDownloadingDocId(null);
+    }
+  };
+
+  const submitReject = async () => {
+    const reason = rejectReason.trim();
+    if (!reason) {
+      Alert.alert('Falta el motivo', 'Escribe el motivo del rechazo para continuar.');
+      return;
+    }
+    setRejecting(true);
+    const res = await PrintJobsService.reject(job.id, reason);
+    setRejecting(false);
+    if (!res.ok) {
+      Alert.alert('Error', res.message ?? 'No se pudo rechazar el pedido.');
+      return;
+    }
+    setRejectVisible(false);
+    setRejectReason('');
+    refresh();
+  };
+
   return (
     <Screen>
       <Stack.Screen options={{ title: `Pedido #${job.id}` }} />
@@ -172,6 +221,44 @@ export default function JobDetail() {
             Realtime: {status}
           </Text>
         </View>
+
+        {/* RECHAZO + TRAZABILIDAD DE DEVOLUCIÓN */}
+        {job.status === 'rejected' && (
+          <View
+            style={[
+              styles.card,
+              { backgroundColor: theme.bgElevated, borderColor: theme.danger },
+            ]}
+          >
+            <Text style={[styles.cardTitle, { color: theme.danger }]}>
+              Pedido rechazado
+            </Text>
+            <Text style={{ color: theme.text, fontSize: 14 }}>
+              {job.rejection_reason || 'El anfitrión rechazó este pedido.'}
+            </Text>
+
+            {job.payment?.status === 'refunded' && (
+              <View style={[styles.refundRow, { borderColor: theme.border }]}>
+                <Ionicons name="checkmark-circle" size={18} color={theme.success} />
+                <Text style={{ color: theme.success, fontSize: 13, marginLeft: 6 }}>
+                  Dinero reembolsado
+                  {job.payment.refunded_at
+                    ? ` el ${new Date(job.payment.refunded_at).toLocaleDateString('es-CL')}`
+                    : ''}
+                  .
+                </Text>
+              </View>
+            )}
+            {job.payment?.status === 'refund_pending' && (
+              <View style={[styles.refundRow, { borderColor: theme.border }]}>
+                <Ionicons name="time-outline" size={18} color={theme.warning} />
+                <Text style={{ color: theme.warning, fontSize: 13, marginLeft: 6 }}>
+                  Devolución en proceso. Te reembolsaremos a la brevedad.
+                </Text>
+              </View>
+            )}
+          </View>
+        )}
 
         {/* IMPRESORA */}
         <Card theme={theme} title="Impresora">
@@ -248,6 +335,25 @@ export default function JobDetail() {
                       </Text>
                     )}
                   </View>
+
+                  {d.file && (
+                    <Pressable
+                      onPress={() => onDownloadDoc(d)}
+                      hitSlop={10}
+                      style={{ marginRight: 10 }}
+                      disabled={downloadingDocId === d.id}
+                    >
+                      {downloadingDocId === d.id ? (
+                        <ActivityIndicator size="small" color={theme.primary} />
+                      ) : (
+                        <Ionicons
+                          name="download-outline"
+                          size={20}
+                          color={theme.primary}
+                        />
+                      )}
+                    </Pressable>
+                  )}
 
                   {isClient && isPending && (
                     <Pressable
@@ -450,9 +556,10 @@ export default function JobDetail() {
             <View style={{ height: 10 }} />
             <BtnSecondary
               label="Rechazar"
-              onPress={() =>
-                callAndRefresh(() => PrintJobsService.reject(job.id))
-              }
+              onPress={() => {
+                setRejectReason('');
+                setRejectVisible(true);
+              }}
             />
           </View>
         )}
@@ -479,6 +586,62 @@ export default function JobDetail() {
           style={{ marginTop: 16 }}
         />
       </ScrollView>
+
+      <Modal
+        visible={rejectVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setRejectVisible(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View
+            style={[
+              styles.modalCard,
+              { backgroundColor: theme.bgElevated, borderColor: theme.border },
+            ]}
+          >
+            <Text style={[styles.cardTitle, { color: theme.text }]}>
+              Rechazar pedido
+            </Text>
+            <Text
+              style={{ color: theme.textMuted, fontSize: 13, marginBottom: 12 }}
+            >
+              Indica el motivo. El cliente lo verá y se reembolsará su pago
+              automáticamente.
+            </Text>
+            <TextInput
+              value={rejectReason}
+              onChangeText={setRejectReason}
+              placeholder="Ej: No tengo papel oficio disponible…"
+              placeholderTextColor={theme.textMuted}
+              multiline
+              style={[
+                styles.reasonInput,
+                {
+                  color: theme.text,
+                  borderColor: theme.border,
+                  backgroundColor: theme.bg,
+                },
+              ]}
+            />
+            <View style={{ flexDirection: 'row', gap: 8, marginTop: 14 }}>
+              <View style={{ flex: 1 }}>
+                <BtnSecondary
+                  label="Cancelar"
+                  onPress={() => setRejectVisible(false)}
+                />
+              </View>
+              <View style={{ flex: 1 }}>
+                <BtnPrimary
+                  label="Rechazar"
+                  onPress={submitReject}
+                  loading={rejecting}
+                />
+              </View>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </Screen>
   );
 }
@@ -540,4 +703,30 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
   },
   actions: { marginTop: 12 },
+  refundRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginTop: 10,
+    paddingTop: 10,
+    borderTopWidth: 1,
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.5)',
+    justifyContent: 'center',
+    padding: 24,
+  },
+  modalCard: {
+    borderRadius: 14,
+    borderWidth: 1,
+    padding: 18,
+  },
+  reasonInput: {
+    borderWidth: 1,
+    borderRadius: 10,
+    padding: 12,
+    minHeight: 90,
+    textAlignVertical: 'top',
+    fontSize: 14,
+  },
 });

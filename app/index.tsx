@@ -1,6 +1,5 @@
-import { useEffect } from 'react';
 import { ActivityIndicator, View } from 'react-native';
-import { Redirect, useRouter } from 'expo-router';
+import { Redirect } from 'expo-router';
 import { useAuth } from '@/contexts/AuthContext';
 import { useTheme } from '@/contexts/ThemeContext';
 import { useExpoPushToken } from '@/hooks/useExpoPushToken';
@@ -8,15 +7,7 @@ import { useExpoPushToken } from '@/hooks/useExpoPushToken';
 export default function Gate() {
   const { bootstrapped, role } = useAuth();
   const { theme } = useTheme();
-  const router = useRouter();
   useExpoPushToken();
-
-  useEffect(() => {
-    if (!bootstrapped) return;
-    if (!role) router.replace('/(auth)/login');
-    else if (role === 'host') router.replace('/(host-tabs)/jobs');
-    else router.replace('/(client-tabs)/home');
-  }, [bootstrapped, role, router]);
 
   if (!bootstrapped) {
     return (
@@ -25,5 +16,11 @@ export default function Gate() {
       </View>
     );
   }
+
+  // Redirección declarativa según el rol restaurado. Hacerlo en el render (y no
+  // en un useEffect) evita una carrera donde el fallback a /login se mostraba
+  // antes de que el efecto navegara al home correcto.
+  if (role === 'host') return <Redirect href="/(host-tabs)/jobs" />;
+  if (role === 'client') return <Redirect href="/(client-tabs)/home" />;
   return <Redirect href="/(auth)/login" />;
 }
